@@ -165,12 +165,29 @@ app.on('before-quit', () => {
 
 ipcMain.handle('auth:login', async (event, { username, password }) => {
     try {
-        const sql = `SELECT * FROM users WHERE username = '${username}' AND password = '${password}'`;
-        const result = db.get(sql, []);
-        log.info('Login result:', result);
+        const result = db.authenticate(username, password);
+        log.info('Login attempt for:', username, 'success:', Boolean(result));
         return result;
     } catch (err) {
         log.error('Login error:', err);
+        throw err;
+    }
+});
+
+ipcMain.handle('auth:change-password', async (event, { userId, currentPassword, newPassword }) => {
+    try {
+        return db.changePassword(userId, currentPassword, newPassword);
+    } catch (err) {
+        log.error('Change password error:', err);
+        throw err;
+    }
+});
+
+ipcMain.handle('app:seed-demo', async () => {
+    try {
+        return db.seedDemoData();
+    } catch (err) {
+        log.error('Seed demo error:', err);
         throw err;
     }
 });
@@ -316,7 +333,38 @@ ipcMain.handle('get:stats', async () => {
         
         const monthSales = db.get(`SELECT COALESCE(SUM(total_amount), 0) as total FROM sales WHERE sale_date >= datetime('now', '-30 days')`);
         stats.monthSales = monthSales ? monthSales.total : 0;
-        
+
+        const totalProducts = db.get("SELECT COUNT(*) as total FROM products");
+        stats.totalProducts = totalProducts ? totalProducts.total : 0;
+
+        const totalSalesCount = db.get("SELECT COUNT(*) as total FROM sales");
+        stats.totalSalesCount = totalSalesCount ? totalSalesCount.total : 0;
+
+        stats.recentSales = db.all(`
+            SELECT s.id, s.total_amount, s.profit, s.sale_date, c.name as customer_name
+            FROM sales s
+            LEFT JOIN customers c ON s.customer_id = c.id
+            ORDER BY s.sale_date DESC, s.id DESC
+            LIMIT 6
+        `);
+
+        stats.topProducts = db.all(`
+            SELECT p.id, p.name, p.sku, COALESCE(SUM(si.quantity), 0) as units_sold, COALESCE(SUM(si.subtotal), 0) as revenue
+            FROM sale_items si
+            JOIN products p ON si.product_id = p.id
+            GROUP BY p.id
+            ORDER BY units_sold DESC
+            LIMIT 5
+        `);
+
+        stats.categoryBreakdown = db.all(`
+            SELECT COALESCE(c.name, 'Uncategorized') as name, COUNT(p.id) as product_count, COALESCE(SUM(p.quantity * p.cost_price), 0) as value
+            FROM products p
+            LEFT JOIN categories c ON p.category_id = c.id
+            GROUP BY c.id
+            ORDER BY value DESC
+        `);
+
         return stats;
     } catch (err) {
         log.error('Stats error:', err);
@@ -337,15 +385,15 @@ ipcMain.handle('get:sales-trend', async (event, { period }) => {
         } else if (period === 'weekly') {
             sql = `SELECT strftime('%Y-W%W', sale_date) as date, SUM(total_amount) as total, SUM(profit) as profit
                    FROM sales
-                   WHERE sale_date >= datetime('now', '-12 weeks')
+                   WHERE sale_date >= datetime('now', '-84 days')
                    GROUP BY strftime('%Y-W%W', sale_date)
-                   ORDER BY date(sale_date)`;
+                   ORDER BY date`;
         } else {
             sql = `SELECT strftime('%Y-%m', sale_date) as date, SUM(total_amount) as total, SUM(profit) as profit
                    FROM sales
                    WHERE sale_date >= datetime('now', '-12 months')
                    GROUP BY strftime('%Y-%m', sale_date)
-                   ORDER BY date(sale_date)`;
+                   ORDER BY date`;
         }
         
         return db.all(sql, params);

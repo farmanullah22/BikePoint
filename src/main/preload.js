@@ -2,6 +2,8 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('api', {
     login: (username, password) => ipcRenderer.invoke('auth:login', { username, password }),
+    changePassword: (userId, currentPassword, newPassword) => ipcRenderer.invoke('auth:change-password', { userId, currentPassword, newPassword }),
+    seedDemoData: () => ipcRenderer.invoke('app:seed-demo'),
     db: {
         get: (sql, params) => ipcRenderer.invoke('db:get', { sql, params }),
         all: (sql, params) => ipcRenderer.invoke('db:all', { sql, params }),

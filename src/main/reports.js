@@ -400,15 +400,25 @@ class ReportGenerator {
                 
             case "profit-loss":
                 headers = ["Description", "Amount"];
-                var salesTotal = db.get("SELECT COALESCE(SUM(total_amount), 0) as total FROM sales");
-                var profitTotal = db.get("SELECT COALESCE(SUM(profit), 0) as total FROM sales");
-                var purchasesTotal = db.get("SELECT COALESCE(SUM(total_amount), 0) as total FROM purchases");
-                var isProfit = (profitTotal ? profitTotal.total : 0) >= (purchasesTotal ? purchasesTotal.total : 0);
+                var plSalesSql = "SELECT COALESCE(SUM(total_amount), 0) as total, COALESCE(SUM(profit), 0) as profit FROM sales";
+                var plPurchasesSql = "SELECT COALESCE(SUM(total_amount), 0) as total FROM purchases";
+                var plParams = [];
+                if (dateRange && dateRange.start && dateRange.end) {
+                    plSalesSql += " WHERE sale_date BETWEEN ? AND ?";
+                    plPurchasesSql += " WHERE purchase_date BETWEEN ? AND ?";
+                    plParams = [dateRange.start + " 00:00:00", dateRange.end + " 23:59:59"];
+                }
+                var salesTotalRow = db.get(plSalesSql, plParams);
+                var purchasesTotal = db.get(plPurchasesSql, plParams);
+                var grossSales = salesTotalRow ? Number(salesTotalRow.total) : 0;
+                var grossProfit = salesTotalRow ? Number(salesTotalRow.profit) : 0;
+                var totalExp = purchasesTotal ? Number(purchasesTotal.total) : 0;
+                var isProfit = grossProfit >= totalExp;
                 rows = [
-                    ["Total Sales Revenue", salesTotal ? salesTotal.total : 0],
-                    ["Gross Profit", profitTotal ? profitTotal.total : 0],
-                    ["Total Purchases/Expenses", purchasesTotal ? purchasesTotal.total : 0],
-                    ["Net " + (isProfit ? "Profit" : "Loss"), Math.abs((profitTotal ? profitTotal.total : 0) - (purchasesTotal ? purchasesTotal.total : 0))]
+                    ["Total Sales Revenue", grossSales],
+                    ["Gross Profit", grossProfit],
+                    ["Total Purchases/Expenses", totalExp],
+                    ["Net " + (isProfit ? "Profit" : "Loss"), Math.abs(grossProfit - totalExp)]
                 ];
                 break;
         }
